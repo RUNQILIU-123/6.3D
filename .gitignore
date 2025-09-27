@@ -1,0 +1,20 @@
+# 排除大文件和敏感文件
+node_modules/
+*.log
+.DS_Store
+*.env
+
+# 排除Terraform文件
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+
+# 排除Docker数据
+docker-data/
+volumes/
+
+# 排除临时文件
+*.tmp
+*.temp

@@ -1,0 +1,217 @@
+version: '3.8'
+
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    container_name: taxi-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password123
+      MONGO_INITDB_DATABASE: taxi-fleet
+    volumes:
+      - mongodb_data:/data/db
+      - ./mongodb/init:/docker-entrypoint-initdb.d
+    networks:
+      - taxi-network
+
+  # Redis Cache
+  redis:
+    image: redis:7.2-alpine
+    container_name: taxi-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes --requirepass password123
+    volumes:
+      - redis_data:/data
+    networks:
+      - taxi-network
+
+  # RabbitMQ Message Queue
+  rabbitmq:
+    image: rabbitmq:3.12-management
+    container_name: taxi-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: password123
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - taxi-network
+
+  # Node-RED Flow Processing
+  node-red:
+    build: ./node-red-flows
+    container_name: taxi-node-red
+    restart: unless-stopped
+    ports:
+      - "1880:1880"
+    environment:
+      - NODE_RED_CREDENTIAL_SECRET=your-secret-key
+    volumes:
+      - node_red_data:/data
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+    networks:
+      - taxi-network
+
+  # IoT Data Collection Service
+  data-collection:
+    build: ./data-collection
+    container_name: taxi-data-collection
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      - PORT=3001
+      - NODERED_URL=http://node-red:1880
+      - MONGODB_URI=mongodb://admin:password123@mongodb:27017/taxi-fleet?authSource=admin
+      - REDIS_URL=redis://:password123@redis:6379
+      - RABBITMQ_URL=amqp://admin:password123@rabbitmq:5672
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+      - node-red
+    networks:
+      - taxi-network
+
+  # Vehicle Management Service
+  vehicle-service:
+    build: ./microservices/vehicle-service
+    container_name: taxi-vehicle-service
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    environment:
+      - PORT=3002
+      - MONGODB_URI=mongodb://admin:password123@mongodb:27017/taxi-fleet?authSource=admin
+      - REDIS_URL=redis://:password123@redis:6379
+      - RABBITMQ_URL=amqp://admin:password123@rabbitmq:5672
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+    networks:
+      - taxi-network
+
+  # Booking Service
+  booking-service:
+    build: ./microservices/booking-service
+    container_name: taxi-booking-service
+    restart: unless-stopped
+    ports:
+      - "3004:3004"
+    environment:
+      - PORT=3004
+      - MONGODB_URI=mongodb://admin:password123@mongodb:27017/taxi-fleet?authSource=admin
+      - REDIS_URL=redis://:password123@redis:6379
+      - RABBITMQ_URL=amqp://admin:password123@rabbitmq:5672
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+      - vehicle-service
+    networks:
+      - taxi-network
+
+  # Notification Service
+  notification-service:
+    build: ./microservices/notification-service
+    container_name: taxi-notification-service
+    restart: unless-stopped
+    ports:
+      - "3003:3003"
+    environment:
+      - PORT=3003
+      - MONGODB_URI=mongodb://admin:password123@mongodb:27017/taxi-fleet?authSource=admin
+      - REDIS_URL=redis://:password123@redis:6379
+      - RABBITMQ_URL=amqp://admin:password123@rabbitmq:5672
+      - SMTP_HOST=smtp.gmail.com
+      - SMTP_PORT=587
+      - SMTP_USER=your-email@gmail.com
+      - SMTP_PASS=your-app-password
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+    networks:
+      - taxi-network
+
+  # Nginx Load Balancer
+  nginx:
+    image: nginx:alpine
+    container_name: taxi-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./nginx/ssl:/etc/nginx/ssl
+    depends_on:
+      - vehicle-service
+      - booking-service
+      - notification-service
+    networks:
+      - taxi-network
+
+  # Monitoring with Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: taxi-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=200h'
+      - '--web.enable-lifecycle'
+    networks:
+      - taxi-network
+
+  # Grafana Dashboard
+  grafana:
+    image: grafana/grafana:latest
+    container_name: taxi-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin123
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources
+    depends_on:
+      - prometheus
+    networks:
+      - taxi-network
+
+volumes:
+  mongodb_data:
+  redis_data:
+  rabbitmq_data:
+  node_red_data:
+  prometheus_data:
+  grafana_data:
+
+networks:
+  taxi-network:
+    driver: bridge

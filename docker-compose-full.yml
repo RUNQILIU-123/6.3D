@@ -1,0 +1,149 @@
+version: '3.8'
+
+services:
+  # 基础服务
+  mongodb:
+    image: mongo:7.0
+    container_name: taxi-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: taxiadmin
+      MONGO_INITDB_ROOT_PASSWORD: taxi-password-2024
+      MONGO_INITDB_DATABASE: taxi-fleet
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - taxi-network
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: taxi-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --requirepass taxi-redis-auth-token-2024
+    volumes:
+      - redis_data:/data
+    networks:
+      - taxi-network
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: taxi-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - taxi-network
+
+  node-red:
+    build:
+      context: ./node-red-flows
+      dockerfile: Dockerfile
+    container_name: taxi-node-red
+    restart: unless-stopped
+    ports:
+      - "1881:1881"
+    volumes:
+      - node_red_data:/data
+      - ./node-red-flows/flows.json:/data/flows.json
+    networks:
+      - taxi-network
+
+  # 微服务（支持扩展）
+  vehicle-service:
+    build:
+      context: ./microservices/vehicle-service
+      dockerfile: Dockerfile
+    # 移除 container_name 以支持扩展
+    restart: unless-stopped
+    # 使用端口范围支持扩展
+    ports:
+      - "3001-3010:3001"
+    environment:
+      PORT: 3001
+      MONGODB_URI: mongodb://taxiadmin:taxi-password-2024@mongodb:27017/taxi-fleet?authSource=admin
+      REDIS_URL: redis://:taxi-redis-auth-token-2024@redis:6379
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+    networks:
+      - taxi-network
+
+  booking-service:
+    build:
+      context: ./microservices/booking-service
+      dockerfile: Dockerfile
+    container_name: taxi-booking-service
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      MONGODB_URI: mongodb://taxiadmin:taxi-password-2024@mongodb:27017/taxi-fleet?authSource=admin
+      REDIS_URL: redis://:taxi-redis-auth-token-2024@redis:6379
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+      - vehicle-service
+    networks:
+      - taxi-network
+
+  notification-service:
+    build:
+      context: ./microservices/notification-service
+      dockerfile: Dockerfile
+    container_name: taxi-notification-service
+    restart: unless-stopped
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: 3003
+      MONGODB_URI: mongodb://taxiadmin:taxi-password-2024@mongodb:27017/taxi-fleet?authSource=admin
+      REDIS_URL: redis://:taxi-redis-auth-token-2024@redis:6379
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+      - vehicle-service
+      - booking-service
+    networks:
+      - taxi-network
+
+  data-collection:
+    build:
+      context: ./data-collection
+      dockerfile: Dockerfile
+    container_name: taxi-data-collection
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_RED_URL: http://node-red:1880
+    depends_on:
+      - node-red
+    networks:
+      - taxi-network
+
+volumes:
+  mongodb_data:
+  redis_data:
+  rabbitmq_data:
+  node_red_data:
+
+networks:
+  taxi-network:
+    driver: bridge

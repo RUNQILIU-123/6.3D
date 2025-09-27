@@ -1,0 +1,87 @@
+version: '3.8'
+
+services:
+  # 基础服务（无认证）
+  mongodb:
+    image: mongo:7.0
+    container_name: demo-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    networks:
+      - demo-network
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: demo-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - demo-network
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: demo-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin
+    networks:
+      - demo-network
+
+  # 车辆服务（支持扩展演示）
+  vehicle-service:
+    build:
+      context: ./microservices/vehicle-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # 使用端口范围，避免冲突
+    ports:
+      - "4001-4010:3001"
+    environment:
+      PORT: 3001
+      MONGODB_URI: mongodb://mongodb:27017/taxi-fleet
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+    networks:
+      - demo-network
+
+  # Node-RED（简化版）
+  node-red:
+    image: nodered/node-red:3.0.2
+    container_name: demo-node-red
+    restart: unless-stopped
+    ports:
+      - "1880:1880"
+    volumes:
+      - ./node-red-flows/flows.json:/data/flows.json
+    networks:
+      - demo-network
+
+  # 数据采集服务
+  data-collection:
+    build:
+      context: ./data-collection
+      dockerfile: Dockerfile
+    container_name: demo-data-collection
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_RED_URL: http://node-red:1880
+    depends_on:
+      - node-red
+    networks:
+      - demo-network
+
+networks:
+  demo-network:
+    driver: bridge

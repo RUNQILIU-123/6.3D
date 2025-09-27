@@ -1,0 +1,26 @@
+{
+  "name": "node-red-iot-flows",
+  "version": "1.0.0",
+  "description": "Node-RED flows for IoT data processing in driver-less taxi system",
+  "main": "flows.js",
+  "scripts": {
+    "start": "node-red --port 1881",
+    "import": "node import-flows.js",
+    "export": "node export-flows.js"
+  },
+  "keywords": ["node-red", "iot", "flows", "taxi", "smart-city"],
+  "author": "Your Name",
+  "license": "MIT",
+  "dependencies": {
+    "node-red": "^3.1.0",
+    "node-red-dashboard": "^3.2.0",
+    "node-red-contrib-websocket": "^0.1.0"
+  },
+  "node-red": {
+    "settings": {
+      "httpNodeRoot": "/api",
+      "userDir": "./data",
+      "nodesDir": "./nodes"
+    }
+  }
+}

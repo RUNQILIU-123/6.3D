@@ -1,0 +1,101 @@
+version: '3.8'
+
+services:
+  # 车辆服务（支持扩展）
+  vehicle-service:
+    build:
+      context: ./microservices/vehicle-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      MONGODB_URI: mongodb://taxiadmin:taxi-password-2024@taxi-mongodb:27017/taxi-fleet?authSource=admin
+      REDIS_URL: redis://:taxi-redis-auth-token-2024@taxi-redis:6379
+      RABBITMQ_URL: amqp://admin:admin@taxi-rabbitmq:5672
+    depends_on:
+      - taxi-mongodb
+      - taxi-redis
+      - taxi-rabbitmq
+    networks:
+      - 63d30_taxi-network
+
+  # 预订服务
+  booking-service:
+    build:
+      context: ./microservices/booking-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      MONGODB_URI: mongodb://taxiadmin:taxi-password-2024@taxi-mongodb:27017/taxi-fleet?authSource=admin
+      REDIS_URL: redis://:taxi-redis-auth-token-2024@taxi-redis:6379
+      RABBITMQ_URL: amqp://admin:admin@taxi-rabbitmq:5672
+    depends_on:
+      - taxi-mongodb
+      - taxi-redis
+      - taxi-rabbitmq
+      - vehicle-service
+    networks:
+      - 63d30_taxi-network
+
+  # 通知服务
+  notification-service:
+    build:
+      context: ./microservices/notification-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3003:3003"
+    environment:
+      PORT: 3003
+      MONGODB_URI: mongodb://taxiadmin:taxi-password-2024@taxi-mongodb:27017/taxi-fleet?authSource=admin
+      REDIS_URL: redis://:taxi-redis-auth-token-2024@taxi-redis:6379
+      RABBITMQ_URL: amqp://admin:admin@taxi-rabbitmq:5672
+    depends_on:
+      - taxi-mongodb
+      - taxi-redis
+      - taxi-rabbitmq
+      - vehicle-service
+      - booking-service
+    networks:
+      - 63d30_taxi-network
+
+  # 数据采集服务
+  data-collection:
+    build:
+      context: ./data-collection
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_RED_URL: http://taxi-node-red:1880
+    depends_on:
+      - taxi-node-red
+    networks:
+      - 63d30_taxi-network
+
+  # Node-RED数据处理
+  node-red:
+    build:
+      context: ./node-red-flows
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "1881:1881"
+    volumes:
+      - node_red_data:/data
+      - ./node-red-flows/flows.json:/data/flows.json
+    networks:
+      - 63d30_taxi-network
+
+networks:
+  63d30_taxi-network:
+    external: true
+
+volumes:
+  node_red_data:

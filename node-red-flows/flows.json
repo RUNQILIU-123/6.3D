@@ -1,0 +1,71 @@
+[
+    {
+        "id": "iot-data-flow",
+        "type": "tab",
+        "label": "IoT Data Processing",
+        "disabled": false,
+        "info": "Main flow for processing IoT data from taxi fleet"
+    },
+    {
+        "id": "http-in-iot-data",
+        "type": "http in",
+        "z": "iot-data-flow",
+        "name": "IoT Data Input",
+        "url": "/iot-data",
+        "method": "post",
+        "upload": false,
+        "swaggerDoc": "",
+        "x": 120,
+        "y": 100,
+        "wires": [["debug-output", "function-processor"]]
+    },
+    {
+        "id": "debug-output",
+        "type": "debug",
+        "z": "iot-data-flow",
+        "name": "Debug Output",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 400,
+        "y": 80,
+        "wires": []
+    },
+    {
+        "id": "function-processor",
+        "type": "function",
+        "z": "iot-data-flow",
+        "name": "Data Processor",
+        "func": "// Process incoming IoT data\nconst data = msg.payload;\n\n// Log the received data\nnode.log('Received IoT data: ' + JSON.stringify(data, null, 2));\n\n// Count vehicles\nconst totalTaxis = data.totalTaxis || 0;\nconst availableTaxis = data.availableTaxis || 0;\nconst busyTaxis = data.busyTaxis || 0;\nconst chargingTaxis = data.chargingTaxis || 0;\n\n// Create summary message\nmsg.payload = {\n    timestamp: data.timestamp,\n    summary: {\n        totalTaxis: totalTaxis,\n        availableTaxis: availableTaxis,\n        busyTaxis: busyTaxis,\n        chargingTaxis: chargingTaxis\n    },\n    message: `Fleet Status: ${totalTaxis} total, ${availableTaxis} available, ${busyTaxis} busy, ${chargingTaxis} charging`\n};\n\nreturn msg;",
+        "outputs": 1,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 140,
+        "wires": [["debug-processed"]]
+    },
+    {
+        "id": "debug-processed",
+        "type": "debug",
+        "z": "iot-data-flow",
+        "name": "Processed Data",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 650,
+        "y": 140,
+        "wires": []
+    }
+]

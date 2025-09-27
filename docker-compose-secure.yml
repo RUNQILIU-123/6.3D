@@ -1,0 +1,125 @@
+version: '3.8'
+
+services:
+  # 基础服务（启用安全配置）
+  mongodb:
+    image: mongo:7.0
+    container_name: secure-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: taxiadmin
+      MONGO_INITDB_ROOT_PASSWORD: SecurePassword123!
+      MONGO_INITDB_DATABASE: taxi-fleet
+    volumes:
+      - mongodb_secure_data:/data/db
+    networks:
+      - secure-network
+
+  redis:
+    image: redis:7.2-alpine
+    container_name: secure-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --requirepass SecureRedis123! --maxmemory 256mb
+    volumes:
+      - redis_secure_data:/data
+    networks:
+      - secure-network
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: secure-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: SecureRabbit123!
+    volumes:
+      - rabbitmq_secure_data:/var/lib/rabbitmq
+    networks:
+      - secure-network
+
+  # 车辆服务（支持扩展演示，启用安全配置）
+  vehicle-service:
+    build:
+      context: ./microservices/vehicle-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "5001-5010:3001"
+    environment:
+      PORT: 3001
+      MONGODB_URI: mongodb://taxiadmin:SecurePassword123!@mongodb:27017/taxi-fleet?authSource=admin
+      REDIS_URL: redis://:SecureRedis123!@redis:6379
+      RABBITMQ_URL: amqp://admin:SecureRabbit123!@rabbitmq:5672
+    depends_on:
+      - mongodb
+      - redis
+      - rabbitmq
+    networks:
+      - secure-network
+    # 安全配置
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run
+
+  # Node-RED（安全配置）
+  node-red:
+    image: nodered/node-red:3.0.2
+    container_name: secure-node-red
+    restart: unless-stopped
+    ports:
+      - "1880:1880"
+    volumes:
+      - ./node-red-flows/flows.json:/data/flows.json:ro
+      - node_red_secure_data:/data
+    networks:
+      - secure-network
+    # 安全配置
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run
+
+  # 数据采集服务（安全配置）
+  data-collection:
+    build:
+      context: ./data-collection
+      dockerfile: Dockerfile
+    container_name: secure-data-collection
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_RED_URL: http://node-red:1880
+    depends_on:
+      - node-red
+    networks:
+      - secure-network
+    # 安全配置
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/run
+
+volumes:
+  mongodb_secure_data:
+  redis_secure_data:
+  rabbitmq_secure_data:
+  node_red_secure_data:
+
+networks:
+  secure-network:
+    driver: bridge
